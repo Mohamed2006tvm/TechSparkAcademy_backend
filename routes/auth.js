@@ -5,17 +5,20 @@ const bcrypt = require('bcryptjs');
 const passport = require('passport');
 const prisma = require('../lib/prisma');
 const { protect } = require('../middleware/protect');
+const env = require('../config/env');
+const logger = require('../config/logger');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'secret';
-const CLIENT_URL = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+const JWT_SECRET = env.JWT_SECRET;
+const CLIENT_URL = env.CLIENT_URL.replace(/\/$/, '');
 
 // Cross-origin SPA (e.g. www.site.com → api.vercel.app) requires SameSite=None + Secure
 // or the browser will not send the cookie on fetch(..., { credentials: 'include' }).
-const isProd = process.env.NODE_ENV === 'production';
+const isProd = env.NODE_ENV === 'production';
 const COOKIE_OPTIONS = {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? 'none' : 'lax',
+    domain: isProd ? '.techsparkacademy.in' : undefined,
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000
 };
@@ -165,6 +168,7 @@ router.post('/logout', (req, res) => {
 // @desc    Get current user (cookie session)
 // @route   GET /api/auth/me
 router.get('/me', protect, (req, res) => {
+    logger.info(`👤 Auth check (me) for user: ${req.user.email}`);
     res.status(200).json({
         success: true,
         user: serializeUser(req.user)
