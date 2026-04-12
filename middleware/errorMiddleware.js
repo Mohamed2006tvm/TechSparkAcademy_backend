@@ -29,7 +29,8 @@ const errorHandler = (err, req, res, next) => {
     if (process.env.NODE_ENV === 'development') {
         logger.error(err);
     } else {
-        logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip}`);
+        const origin = req.headers.origin || 'No Origin';
+        logger.error(`${statusCode} - ${message} - ${req.originalUrl} - ${req.method} - ${req.ip} - Origin: ${origin}`);
     }
 
     res.status(statusCode).send(response);

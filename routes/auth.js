@@ -9,10 +9,13 @@ const { protect } = require('../middleware/protect');
 const JWT_SECRET = process.env.JWT_SECRET || 'secret';
 const CLIENT_URL = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
 
+// Cross-origin SPA (e.g. www.site.com → api.vercel.app) requires SameSite=None + Secure
+// or the browser will not send the cookie on fetch(..., { credentials: 'include' }).
+const isProd = process.env.NODE_ENV === 'production';
 const COOKIE_OPTIONS = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProd,
+    sameSite: isProd ? 'none' : 'lax',
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000
 };
@@ -152,8 +155,8 @@ router.get('/google/callback', (req, res, next) => {
 router.post('/logout', (req, res) => {
     res.clearCookie('token', {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
+        secure: isProd,
+        sameSite: isProd ? 'none' : 'lax',
         path: '/'
     });
     res.status(200).json({ success: true, message: 'Logged out' });

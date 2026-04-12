@@ -24,7 +24,6 @@ const PORT = env.PORT;
 // Behind Render / reverse proxies
 app.set('trust proxy', 1);
 
-// Local Vite Origins
 const LOCAL_DEV_ORIGINS = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
@@ -32,14 +31,50 @@ const LOCAL_DEV_ORIGINS = [
     'http://127.0.0.1:4173'
 ];
 
+const PROD_ORIGINS = [
+    'https://www.techsparkacademy.in',
+    'https://techsparkacademy.in'
+];
+
+/** Origin string (scheme + host + port) from CLIENT_URL / any configured URL. */
+function originFromUrl(urlString) {
+    if (!urlString || typeof urlString !== 'string') return null;
+    try {
+        return new URL(urlString.replace(/\/$/, '')).origin;
+    } catch {
+        return null;
+    }
+}
+
+/** Also allow www ↔ apex so one env value covers both (e.g. marketing site vs admin). */
+function wwwApexVariants(origin) {
+    const set = new Set([origin]);
+    try {
+        const u = new URL(origin);
+        const host = u.hostname;
+        if (host === 'localhost' || host === '127.0.0.1') return [...set];
+        if (host.startsWith('www.')) {
+            set.add(`${u.protocol}//${host.slice(4)}`);
+        } else {
+            set.add(`${u.protocol}//www.${host}`);
+        }
+    } catch {
+        /* ignore */
+    }
+    return [...set];
+}
+
 function buildAllowedOrigins() {
     const fromEnv = (env.ALLOWED_ORIGINS || '')
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-    
-    // Always include local dev origins
-    return [...new Set([...LOCAL_DEV_ORIGINS, ...fromEnv])];
+
+    const fromClient = [];
+    const clientOrigin = originFromUrl(env.CLIENT_URL);
+    if (clientOrigin) fromClient.push(...wwwApexVariants(clientOrigin));
+
+    return [...new Set([...LOCAL_DEV_ORIGINS, ...PROD_ORIGINS, ...fromEnv, ...fromClient])];
 }
 
 const allowedOrigins = buildAllowedOrigins();
@@ -49,11 +84,16 @@ const corsOptions = {
         // Allow requests with no origin (like mobile apps or curl)
         if (!origin) return callback(null, true);
 
-        if (allowedOrigins.indexOf(origin) !== -1 || (env.NODE_ENV === 'development' && !origin)) {
+        // Check if origin is allowed
+        const isAllowed = allowedOrigins.includes(origin);
+
+        if (isAllowed) {
             callback(null, true);
         } else {
+            // Log but don't throw an Error here to avoid triggering the global error handler
+            // Just pass null, false - cors middleware will handle blocking the headers
             logger.warn(`🚫 CORS blocked for origin: ${origin}`);
-            callback(new Error('Not allowed by CORS'));
+            callback(null, false);
         }
     },
     credentials: true,
@@ -83,7 +123,8 @@ app.use(passport.initialize());
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 100,
-    message: 'Too many requests from this IP, please try again after 15 minutes'
+    message: 'Too many requests from this IP, please try again after 15 minutes',
+    skip: (req) => req.method === 'OPTIONS'
 });
 app.use('/api/', limiter);
 
@@ -91,7 +132,8 @@ app.use('/api/', limiter);
 const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 20,
-    message: 'Too many login attempts, please try again after 15 minutes'
+    message: 'Too many login attempts, please try again after 15 minutes',
+    skip: (req) => req.method === 'OPTIONS'
 });
 app.use('/api/auth', authLimiter);
 
