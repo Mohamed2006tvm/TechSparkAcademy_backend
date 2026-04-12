@@ -6,6 +6,7 @@ const passport = require('passport');
 const prisma = require('../lib/prisma');
 const { protect } = require('../middleware/protect');
 const env = require('../config/env');
+const { resolvedGoogleCallbackUrl } = require('../config/googleOAuth');
 const logger = require('../config/logger');
 
 const JWT_SECRET = env.JWT_SECRET;
@@ -130,13 +131,12 @@ router.get('/google', (req, res, next) => {
 // @desc    Debug OAuth Configuration
 // @route   GET /api/auth/config-debug
 router.get('/config-debug', (req, res) => {
-    const callback = passport.googleOAuthEnabled 
-        ? (process.env.GOOGLE_CALLBACK_URL || `${env.CLIENT_URL.replace(/\/$/, '')}/api/auth/google/callback`)
-        : 'Google OAuth not enabled';
+    const callback = passport.googleOAuthEnabled ? resolvedGoogleCallbackUrl() : 'Google OAuth not enabled';
 
     res.json({
         node_env: env.NODE_ENV,
         client_url: env.CLIENT_URL,
+        google_callback_url_env: env.GOOGLE_CALLBACK_URL || null,
         google_oauth_enabled: passport.googleOAuthEnabled,
         callback_url_sent_to_google: callback,
         allowed_origins: env.ALLOWED_ORIGINS,

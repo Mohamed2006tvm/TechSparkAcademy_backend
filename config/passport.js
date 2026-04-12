@@ -1,28 +1,19 @@
 const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
 const prisma = require('../lib/prisma');
+const env = require('./env');
+const { resolvedGoogleCallbackUrl } = require('./googleOAuth');
 
-const clientID = (process.env.GOOGLE_CLIENT_ID || '').trim();
-const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
-
-/** Absolute callback URL avoids wrong host/port when the API sits behind the Vite proxy. */
-function googleCallbackURL() {
-    const explicit = (process.env.GOOGLE_CALLBACK_URL || '').trim();
-    if (explicit) {
-        console.log(`ℹ️  Using explicit GOOGLE_CALLBACK_URL: ${explicit}`);
-        return explicit;
-    }
-    const client = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
-    const fallBack = `${client}/api/auth/google/callback`;
-    console.log(`ℹ️  Using fallback GOOGLE_CALLBACK_URL: ${fallBack}`);
-    return fallBack;
-}
+const clientID = (env.GOOGLE_CLIENT_ID || '').trim();
+const clientSecret = (env.GOOGLE_CLIENT_SECRET || '').trim();
 
 const googleOAuthEnabled = Boolean(clientID && clientSecret);
-const callbackURL = googleCallbackURL();
+const callbackURL = resolvedGoogleCallbackUrl();
 
 if (googleOAuthEnabled) {
-    console.log(`🚀 Google OAuth Strategy Initialized with Callback: ${callbackURL}`);
+    console.log(
+        `🚀 Google OAuth Strategy Initialized with Callback: ${callbackURL} (must match Google Cloud Console redirect URI)`
+    );
     passport.use(
         new GoogleStrategy(
             {
