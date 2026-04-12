@@ -33,7 +33,8 @@ const LOCAL_DEV_ORIGINS = [
 
 const PROD_ORIGINS = [
     'https://www.techsparkacademy.in',
-    'https://techsparkacademy.in'
+    'https://techsparkacademy.in',
+    'https://api.techsparkacademy.in'
 ];
 
 /** Origin string (scheme + host + port) from CLIENT_URL / any configured URL. */
