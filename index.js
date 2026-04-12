@@ -121,14 +121,21 @@ async function start() {
 
         await ensureDefaultAdmin();
 
-        app.listen(PORT, () => {
-            logger.info(`🚀 Server is running in ${env.NODE_ENV} mode on port ${PORT}`);
-        });
+        // In Serverless environments like Vercel, we don't call app.listen()
+        // The platform handles the invocation. We only listen in development.
+        if (env.NODE_ENV === 'development') {
+            app.listen(PORT, () => {
+                logger.info(`🚀 Local development server running on port ${PORT}`);
+            });
+        }
     } catch (err) {
         logger.error('❌ Database connection failed:', err);
-        process.exit(1);
+        // Don't exit the process in serverless mode as it might break the function cleanup
+        if (env.NODE_ENV === 'development') process.exit(1);
     }
 }
 
 start();
+
+module.exports = app;
 
