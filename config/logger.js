@@ -33,14 +33,24 @@ const format = winston.format.combine(
     )
 );
 
+const isVercel = process.env.VERCEL === '1' || !!process.env.VERCEL;
+const isProduction = process.env.NODE_ENV === 'production';
+
 const transports = [
     new winston.transports.Console(),
-    new winston.transports.File({
-        filename: path.join('logs', 'error.log'),
-        level: 'error',
-    }),
-    new winston.transports.File({ filename: path.join('logs', 'all.log') }),
 ];
+
+// Only add file transports if NOT on Vercel and NOT in production
+// Vercel and most serverless platforms have a read-only filesystem
+if (!isVercel && !isProduction) {
+    transports.push(
+        new winston.transports.File({
+            filename: path.join('logs', 'error.log'),
+            level: 'error',
+        }),
+        new winston.transports.File({ filename: path.join('logs', 'all.log') })
+    );
+}
 
 const logger = winston.createLogger({
     level: level(),

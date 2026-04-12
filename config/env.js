@@ -22,7 +22,12 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-    console.error('❌ Invalid environment variables:', JSON.stringify(parsed.error.format(), null, 2));
+    const missing = parsed.error.issues.map(i => i.path.join('.')).join(', ');
+    console.error(`❌ Missing or invalid environment variables: [${missing}]`);
+    console.error('Check your Vercel Project Settings or .env file.');
+    // In production/Vercel, we might want to log the full error once 
+    // but not necessarily exit if it causes an infinite restart loop, 
+    // but generally, exiting is safer to avoid undefined behavior.
     process.exit(1);
 }
 
