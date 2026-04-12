@@ -8,20 +8,27 @@ const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 /** Absolute callback URL avoids wrong host/port when the API sits behind the Vite proxy. */
 function googleCallbackURL() {
     const explicit = (process.env.GOOGLE_CALLBACK_URL || '').trim();
-    if (explicit) return explicit;
+    if (explicit) {
+        console.log(`ℹ️  Using explicit GOOGLE_CALLBACK_URL: ${explicit}`);
+        return explicit;
+    }
     const client = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
-    return `${client}/api/auth/google/callback`;
+    const fallBack = `${client}/api/auth/google/callback`;
+    console.log(`ℹ️  Using fallback GOOGLE_CALLBACK_URL: ${fallBack}`);
+    return fallBack;
 }
 
 const googleOAuthEnabled = Boolean(clientID && clientSecret);
+const callbackURL = googleCallbackURL();
 
 if (googleOAuthEnabled) {
+    console.log(`🚀 Google OAuth Strategy Initialized with Callback: ${callbackURL}`);
     passport.use(
         new GoogleStrategy(
             {
                 clientID,
                 clientSecret,
-                callbackURL: googleCallbackURL(),
+                callbackURL,
                 proxy: true
             },
             async (accessToken, refreshToken, profile, done) => {

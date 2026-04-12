@@ -127,6 +127,23 @@ router.get('/google', (req, res, next) => {
     })(req, res, next);
 });
 
+// @desc    Debug OAuth Configuration
+// @route   GET /api/auth/config-debug
+router.get('/config-debug', (req, res) => {
+    const callback = passport.googleOAuthEnabled 
+        ? (process.env.GOOGLE_CALLBACK_URL || `${env.CLIENT_URL.replace(/\/$/, '')}/api/auth/google/callback`)
+        : 'Google OAuth not enabled';
+
+    res.json({
+        node_env: env.NODE_ENV,
+        client_url: env.CLIENT_URL,
+        google_oauth_enabled: passport.googleOAuthEnabled,
+        callback_url_sent_to_google: callback,
+        allowed_origins: env.ALLOWED_ORIGINS,
+        is_prod: isProd
+    });
+});
+
 // @desc    Google auth callback
 // @route   GET /api/auth/google/callback
 router.get('/google/callback', (req, res, next) => {
