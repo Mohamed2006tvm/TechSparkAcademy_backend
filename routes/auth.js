@@ -1,93 +1,225 @@
 const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
+const bcrypt = require('bcryptjs');
+const passport = require('passport');
+const prisma = require('../lib/prisma');
+const { protect } = require('../middleware/protect');
 
-// Middleware to verify token
-const verifyToken = (req, res, next) => {
-    const token = req.headers['authorization'];
-    if (!token) return res.status(403).json({ message: 'No token provided' });
+const JWT_SECRET = process.env.JWT_SECRET || 'secret';
+const CLIENT_URL = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
 
-    jwt.verify(token.split(' ')[1], process.env.JWT_SECRET || 'secret', (err, decoded) => {
-        if (err) return res.status(500).json({ message: 'Failed to authenticate token' });
-        req.userId = decoded.id;
-        next();
-    });
+const COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000
 };
 
-// Register
+function serializeUser(user) {
+    return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar,
+        role: user.role,
+        profile: {
+            name: user.name || '',
+            phone: user.phone || '',
+            gender: user.gender || '',
+            age: user.age != null && user.age !== '' ? String(user.age) : '',
+            avatarUrl: user.avatar || ''
+        }
+    };
+}
+
+function sendTokenResponse(user, statusCode, res) {
+    const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, {
+        expiresIn: '7d'
+    });
+
+    res.status(statusCode)
+        .cookie('token', token, COOKIE_OPTIONS)
+        .json({
+            success: true,
+            user: serializeUser(user)
+        });
+}
+
+async function recordLoginHistory(userId, req) {
+    await prisma.loginHistory.create({
+        data: {
+            userId,
+            ip: req.ip,
+            userAgent: req.headers['user-agent']
+        }
+    });
+}
+
+// @desc    Register user
+// @route   POST /api/auth/register
 router.post('/register', async (req, res) => {
     try {
-        const { email, password } = req.body;
-        const userExists = await User.findOne({ email });
-        if (userExists) return res.status(400).json({ message: 'User already exists' });
+        const { name, email, password } = req.body;
 
-        const user = new User({ email, password });
-        await user.save();
+        const userExists = await prisma.user.findUnique({ where: { email } });
+        if (userExists) {
+            return res.status(400).json({ message: 'User already exists' });
+        }
 
-        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET || 'secret', { expiresIn: '1d' });
-        res.status(201).json({ token, user: { email: user.email, role: user.role } });
+        const hashedPassword = await bcrypt.hash(password, 10);
+
+        const user = await prisma.user.create({
+            data: {
+                name,
+                email,
+                password: hashedPassword
+            }
+        });
+
+        await recordLoginHistory(user.id, req);
+        sendTokenResponse(user, 201, res);
     } catch (err) {
         console.error('Registration Error:', err);
         res.status(500).json({ message: err.message });
     }
 });
 
-// Login
+// @desc    Login user
+// @route   POST /api/auth/login
 router.post('/login', async (req, res) => {
     try {
         const { email, password } = req.body;
-        const user = await User.findOne({ email });
-        if (!user || !(await user.comparePassword(password))) {
+
+        const user = await prisma.user.findUnique({ where: { email } });
+        if (!user || !user.password) {
             return res.status(401).json({ message: 'Invalid credentials' });
         }
 
-        // Update login history
-        user.loginHistory.push({
-            ip: req.ip,
-            userAgent: req.headers['user-agent']
-        });
-        await user.save();
+        const isMatch = await bcrypt.compare(password, user.password);
+        if (!isMatch) {
+            return res.status(401).json({ message: 'Invalid credentials' });
+        }
 
-        const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET || 'secret', { expiresIn: '1d' });
-        res.json({ token, user: { email: user.email, role: user.role, profile: user.profile } });
+        await recordLoginHistory(user.id, req);
+        sendTokenResponse(user, 200, res);
     } catch (err) {
         console.error('Login Error:', err);
         res.status(500).json({ message: err.message });
     }
 });
 
-// Update Profile
-router.post('/update-profile', verifyToken, async (req, res) => {
+// @desc    Google auth (no express-session — session: false required)
+// @route   GET /api/auth/google
+router.get('/google', (req, res, next) => {
+    if (!passport.googleOAuthEnabled) {
+        return res.redirect(`${CLIENT_URL}/login?error=google_oauth_not_configured`);
+    }
+    passport.authenticate('google', {
+        scope: ['profile', 'email'],
+        session: false
+    })(req, res, next);
+});
+
+// @desc    Google auth callback
+// @route   GET /api/auth/google/callback
+router.get('/google/callback', (req, res, next) => {
+    if (!passport.googleOAuthEnabled) {
+        return res.redirect(`${CLIENT_URL}/login?error=google_oauth_not_configured`);
+    }
+    passport.authenticate('google', {
+        session: false,
+        failureRedirect: `${CLIENT_URL}/login?error=google_auth_failed`
+    })(req, res, next);
+}, async (req, res) => {
+    try {
+        await recordLoginHistory(req.user.id, req);
+    } catch (err) {
+        console.error('Login history (Google) error:', err.message);
+    }
+
+    const token = jwt.sign({ id: req.user.id, role: req.user.role }, JWT_SECRET, {
+        expiresIn: '7d'
+    });
+
+    res.cookie('token', token, COOKIE_OPTIONS);
+    res.redirect(`${CLIENT_URL}/`);
+});
+
+// @desc    Logout user / clear cookie
+// @route   POST /api/auth/logout
+router.post('/logout', (req, res) => {
+    res.clearCookie('token', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/'
+    });
+    res.status(200).json({ success: true, message: 'Logged out' });
+});
+
+// @desc    Get current user (cookie session)
+// @route   GET /api/auth/me
+router.get('/me', protect, (req, res) => {
+    res.status(200).json({
+        success: true,
+        user: serializeUser(req.user)
+    });
+});
+
+// @desc    Update profile (stored on User; exposed as `profile` in API)
+// @route   POST /api/auth/update-profile
+router.post('/update-profile', protect, async (req, res) => {
     try {
         const { name, phone, gender, age } = req.body;
-        const user = await User.findById(req.userId);
-        if (!user) return res.status(404).json({ message: 'User not found' });
+        const trimmedName = typeof name === 'string' ? name.trim() : undefined;
+        const trimmedPhone = typeof phone === 'string' ? phone.trim() : undefined;
+        const trimmedGender = typeof gender === 'string' ? gender.trim() : undefined;
+        const ageStr =
+            age === undefined || age === null || age === ''
+                ? undefined
+                : String(age).trim();
 
-        user.profile = { name, phone, gender, age: parseInt(age) || null };
-        await user.save();
+        const updated = await prisma.user.update({
+            where: { id: req.user.id },
+            data: {
+                ...(trimmedName !== undefined && { name: trimmedName || null }),
+                ...(trimmedPhone !== undefined && { phone: trimmedPhone || null }),
+                ...(trimmedGender !== undefined && { gender: trimmedGender || null }),
+                ...(ageStr !== undefined && { age: ageStr || null })
+            }
+        });
 
-        res.json({ message: 'Profile updated successfully', user: { email: user.email, role: user.role, profile: user.profile } });
+        res.status(200).json({
+            success: true,
+            user: serializeUser(updated)
+        });
     } catch (err) {
-        console.error('Profile Update Error:', err);
-        res.status(500).json({ message: err.message });
+        console.error('Update profile error:', err);
+        res.status(500).json({ message: err.message || 'Could not update profile' });
     }
 });
 
-// Update Password
-router.post('/update-password', verifyToken, async (req, res) => {
+// @desc    Update password
+// @route   POST /api/auth/update-password
+router.post('/update-password', protect, async (req, res) => {
     try {
         const { password } = req.body;
-        const user = await User.findById(req.userId);
-        if (!user) return res.status(404).json({ message: 'User not found' });
+        if (!password || typeof password !== 'string' || password.length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters' });
+        }
 
-        user.password = password; // Will be hashed by pre-save hook
-        await user.save();
+        const hashedPassword = await bcrypt.hash(password, 10);
+        await prisma.user.update({
+            where: { id: req.user.id },
+            data: { password: hashedPassword }
+        });
 
-        res.json({ message: 'Password updated successfully' });
+        res.status(200).json({ success: true });
     } catch (err) {
-        console.error('Password Update Error:', err);
-        res.status(500).json({ message: err.message });
+        console.error('Update password error:', err);
+        res.status(500).json({ message: err.message || 'Could not update password' });
     }
 });
 
