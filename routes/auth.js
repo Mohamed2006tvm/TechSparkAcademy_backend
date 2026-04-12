@@ -6,7 +6,7 @@ const passport = require('passport');
 const prisma = require('../lib/prisma');
 const { protect } = require('../middleware/protect');
 const env = require('../config/env');
-const { resolvedGoogleCallbackUrl } = require('../config/googleOAuth');
+const { googleCallbackUrlForRequest, publicOriginFromRequest } = require('../config/googleOAuth');
 const logger = require('../config/logger');
 
 const JWT_SECRET = env.JWT_SECRET;
@@ -124,19 +124,21 @@ router.get('/google', (req, res, next) => {
     }
     passport.authenticate('google', {
         scope: ['profile', 'email'],
-        session: false
+        session: false,
+        callbackURL: googleCallbackUrlForRequest(req)
     })(req, res, next);
 });
 
 // @desc    Debug OAuth Configuration
 // @route   GET /api/auth/config-debug
 router.get('/config-debug', (req, res) => {
-    const callback = passport.googleOAuthEnabled ? resolvedGoogleCallbackUrl() : 'Google OAuth not enabled';
+    const callback = passport.googleOAuthEnabled ? googleCallbackUrlForRequest(req) : 'Google OAuth not enabled';
 
     res.json({
         node_env: env.NODE_ENV,
         client_url: env.CLIENT_URL,
         google_callback_url_env: env.GOOGLE_CALLBACK_URL || null,
+        request_public_origin: publicOriginFromRequest(req),
         google_oauth_enabled: passport.googleOAuthEnabled,
         callback_url_sent_to_google: callback,
         allowed_origins: env.ALLOWED_ORIGINS,
@@ -152,7 +154,8 @@ router.get('/google/callback', (req, res, next) => {
     }
     passport.authenticate('google', {
         session: false,
-        failureRedirect: `${CLIENT_URL}/login?error=google_auth_failed`
+        failureRedirect: `${CLIENT_URL}/login?error=google_auth_failed`,
+        callbackURL: googleCallbackUrlForRequest(req)
     })(req, res, next);
 }, async (req, res) => {
     try {
