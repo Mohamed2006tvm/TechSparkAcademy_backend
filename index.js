@@ -37,15 +37,26 @@ function buildAllowedOrigins() {
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-    if (fromEnv.length === 0 && env.NODE_ENV === 'development') {
-        return true; 
-    }
+    
+    // Always include local dev origins
     return [...new Set([...LOCAL_DEV_ORIGINS, ...fromEnv])];
 }
 
+const allowedOrigins = buildAllowedOrigins();
+
 const corsOptions = {
-    origin: buildAllowedOrigins(),
-    credentials: true, // Required for cookies
+    origin: (origin, callback) => {
+        // Allow requests with no origin (like mobile apps or curl)
+        if (!origin) return callback(null, true);
+
+        if (allowedOrigins.indexOf(origin) !== -1 || (env.NODE_ENV === 'development' && !origin)) {
+            callback(null, true);
+        } else {
+            logger.warn(`🚫 CORS blocked for origin: ${origin}`);
+            callback(new Error('Not allowed by CORS'));
+        }
+    },
+    credentials: true,
     optionsSuccessStatus: 200,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']
