@@ -18,7 +18,6 @@ const COOKIE_OPTIONS = {
     httpOnly: true,
     secure: isProd,
     sameSite: isProd ? 'none' : 'lax',
-    domain: isProd ? '.techsparkacademy.in' : undefined,
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000
 };

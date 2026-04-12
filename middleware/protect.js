@@ -4,8 +4,6 @@ const env = require('../config/env');
 const logger = require('../config/logger');
 
 const JWT_SECRET = env.JWT_SECRET;
-
-/** Requires httpOnly `token` cookie; attaches full `req.user` from DB. */
 async function protect(req, res, next) {
     const token = req.cookies?.token;
     if (!token) {
